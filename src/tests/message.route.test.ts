@@ -1,6 +1,7 @@
 import { testClient } from 'hono/testing'
 import { describe, it, expect } from 'vitest'
 import app from '../app.js'
+import { MAX_MESSAGE_LENGTH } from '../routes/message.js'
 
 // Matches the defaults in src/app.ts. Vitest does not load .env (the bun CLI does),
 // so these credentials are deterministic in CI and locally.
@@ -85,6 +86,27 @@ describe('Message routes', () => {
         expect(body.issues[0].message).toBe('message cannot be empty')
     })
 
+    it('rejects a message over the length cap', async () => {
+        const res = await postJson({ message: 'x'.repeat(MAX_MESSAGE_LENGTH + 1), color: 'red' })
+
+        expect(res.status).toBe(400)
+        const body = await res.json() as { error: string; issues: { field: string; message: string }[] }
+        expect(body.error).toBe('validation_failed')
+        expect(body.issues[0].field).toBe('message')
+        expect(body.issues[0].message).toBe(`message must be <= ${MAX_MESSAGE_LENGTH} characters`)
+    })
+
+    it('accepts a message of exactly the cap, counted after trimming', async () => {
+        const res = await postJson({
+            message: `${'x'.repeat(MAX_MESSAGE_LENGTH)}   `,
+            color: 'red',
+        })
+
+        expect(res.status).toBe(200)
+        const body = await res.json() as { message: string }
+        expect(body.message).toHaveLength(MAX_MESSAGE_LENGTH)
+    })
+
     it('rejects missing fields and a non-object body', async () => {
         for (const body of [{ message: 'no color' }, { color: 'red' }, {}, 'not an object']) {
             const res = await postJson(body)
@@ -115,6 +137,16 @@ describe('Message routes', () => {
         const page = await res.text()
         expect(page).toContain('for the page')
         expect(page).toContain('color: green')
+    })
+
+    it('mirrors the length cap on the html input', async () => {
+        const res = await app.request('/api/message/new/html', {
+            headers: { authorization: BASIC_AUTH },
+        })
+
+        expect(res.status).toBe(200)
+        // The browser then refuses input the server would reject anyway.
+        expect(await res.text()).toContain(`maxlength="${MAX_MESSAGE_LENGTH}"`)
     })
 
     it('keeps the write endpoints behind basic auth', async () => {

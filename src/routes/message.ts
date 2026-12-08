@@ -15,6 +15,16 @@ const colorHexSchema = z.enum(['0xff0000', '0x37FD12', '0xFFD500', '0x0000ff', '
 type ColorHex = z.infer<typeof colorHexSchema>
 
 /**
+ * Upper bound for a stored message.
+ *
+ * This is a display surface, not a document store: the message is rendered on
+ * one card in /api/message/new/html, so it is capped at one long line. 280 is
+ * generous for that and keeps one record from dwarfing the page. The cap is
+ * counted after trimming, and the HTML form mirrors it with `maxlength`.
+ */
+export const MAX_MESSAGE_LENGTH = 280
+
+/**
  * Input shape, shared by the JSON and the form endpoint. `color` is always a
  * name on the way in and always the hex on the way out, so the two write
  * endpoints can no longer disagree about what `color` means.
@@ -23,7 +33,10 @@ type ColorHex = z.infer<typeof colorHexSchema>
  * became white; unknown colors are now a 400.
  */
 const messageInputSchema = z.object({
-    message: z.string().trim().min(1, 'message cannot be empty'),
+    message: z.string()
+        .trim()
+        .min(1, 'message cannot be empty')
+        .max(MAX_MESSAGE_LENGTH, `message must be <= ${MAX_MESSAGE_LENGTH} characters`),
     color: colorNameSchema,
 })
 
@@ -111,7 +124,7 @@ const message = new Hono()
         <form id="messageinfo">
             <p>
                 <label for="message">Enter message</label>
-                <input type="text" id="message" name="message" value="" required/>
+                <input type="text" id="message" name="message" value="" required maxlength="${MAX_MESSAGE_LENGTH}"/>
             </p>
             <p>
                 <label for="color">color</label>
