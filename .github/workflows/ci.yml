@@ -14,18 +14,31 @@ on:
 permissions:
   contents: read
 
+# A new push to the same PR/branch supersedes the previous run, so cancel the
+# older one instead of burning two runners on the same commit series.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     name: Typecheck, build and test
     runs-on: ubuntu-latest
 
     steps:
+      # Pinned to a commit (with the tag it points at in the comment) rather than
+      # a moving tag, so a compromised or rewritten upstream release cannot change
+      # what runs here. Nothing in this job pushes to git, hence
+      # persist-credentials: false - it otherwise leaves GITHUB_TOKEN in
+      # .git/config inside any artifact the job uploads.
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       # bun is not preinstalled on ubuntu runners.
-      # Pinned by commit like the third-party actions in the Docker workflow;
-      # 0c5077e5 is the commit tagged v2.2.0 in oven-sh/setup-bun.
+      # Same commit pinning as the checkout above: 0c5077e5 is the commit tagged
+      # v2.2.0 in oven-sh/setup-bun.
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
