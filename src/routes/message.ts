@@ -1,9 +1,56 @@
 import { Hono } from "hono";
 import {html} from "hono/html";
+import * as z from 'zod'
+import { zValidator } from '@hono/zod-validator'
 
-interface MessageText {
-    message: string
-    color: string
+
+/** Color names accepted on the wire. */
+const colorNameSchema = z.enum(['red', 'green', 'yellow', 'blue', 'white'])
+
+type ColorName = z.infer<typeof colorNameSchema>
+
+/** The hex representation that is stored and served back. */
+const colorHexSchema = z.enum(['0xff0000', '0x37FD12', '0xFFD500', '0x0000ff', '0xffffff'])
+
+type ColorHex = z.infer<typeof colorHexSchema>
+
+/**
+ * Input shape, shared by the JSON and the form endpoint. `color` is always a
+ * name on the way in and always the hex on the way out, so the two write
+ * endpoints can no longer disagree about what `color` means.
+ *
+ * NOTE: previously any color string was accepted and an unknown value silently
+ * became white; unknown colors are now a 400.
+ */
+const messageInputSchema = z.object({
+    message: z.string().trim().min(1, 'message cannot be empty'),
+    color: colorNameSchema,
+})
+
+type MessageInput = z.infer<typeof messageInputSchema>
+
+/** Stored/served shape. */
+const messageStateSchema = z.object({
+    message: z.string(),
+    color: colorHexSchema,
+})
+
+type MessageText = z.infer<typeof messageStateSchema>
+
+const COLOR_HEX: Record<ColorName, ColorHex> = {
+    red: '0xff0000',
+    green: '0x37FD12',
+    yellow: '0xFFD500',
+    blue: '0x0000ff',
+    white: '0xffffff',
+}
+
+const HEX_TO_NAME: Record<ColorHex, ColorName> = {
+    '0xff0000': 'red',
+    '0x37FD12': 'green',
+    '0xFFD500': 'yellow',
+    '0x0000ff': 'blue',
+    '0xffffff': 'white',
 }
 
 const kvMessage: MessageText = {
@@ -11,56 +58,40 @@ const kvMessage: MessageText = {
     color: '0xffffff'
 }
 
-const colorSelector = (color: string) => {
-    switch (color) {
-        case 'red':
-            return '0xff0000'
-        case 'green':
-            return '0x37FD12'
-        case 'yellow':
-            return '0xFFD500'
-        case 'blue':
-            return '0x0000ff'
-        case 'white':
-            return '0xffffff'
-        default:
-            return '0xffffff'
-    }
+type ValidationIssues = { issues: readonly { path: readonly PropertyKey[]; message: string }[] }
+
+/**
+ * Keeps validation failures in the same JSON shape as the other errors here.
+ * Structural on purpose: zValidator hands over the core `$ZodError`, which is
+ * not assignable to `z.ZodError`.
+ */
+const validationErrorBody = (error: ValidationIssues) => ({
+    error: 'validation_failed',
+    issues: error.issues.map(issue => ({
+        field: issue.path.join('.') || 'body',
+        message: issue.message,
+    })),
+})
+
+const applyMessage = (input: MessageInput) => {
+    kvMessage.message = input.message
+    kvMessage.color = COLOR_HEX[input.color]
 }
 
-const colorFromHex = (color: string) => {
-    switch (color) {
-        case '0xff0000':
-            return 'red'
-        case '0x37FD12':
-            return 'green'
-        case '0xFFD500':
-            return 'yellow'
-        case '0x0000ff':
-            return 'blue'
-        case '0xffffff':
-            return 'white'
-        default:
-            return 'white'
-    }
-}
-
-
+// Declared as one chain so the routes end up in the exported type, which is
+// what makes hc<AppType> able to see them.
 const message = new Hono()
-
-message.get('/json', (c) => {
-    return c.json(kvMessage)
-})
-
-message.post('/new', async (c) => {
-    const body = await c.req.json()
-    kvMessage.message = body.message
-    kvMessage.color = body.color
-    return c.json(body)
-})
-
-message.get('/new/html', (c) => {
-    const color = colorFromHex(kvMessage.color)
+    .get('/json', (c) => {
+        return c.json(kvMessage)
+    })
+    .post('/new', zValidator('json', messageInputSchema, (result, c) =>
+        result.success ? undefined : c.json(validationErrorBody(result.error), 400),
+    ), (c) => {
+        applyMessage(c.req.valid('json'))
+        return c.json(kvMessage)
+    })
+    .get('/new/html', (c) => {
+        const color = HEX_TO_NAME[kvMessage.color]
     return c.html(html`<!DOCTYPE html>
     <html lang="en">
     <head>
@@ -229,33 +260,12 @@ message.get('/new/html', (c) => {
     </style>
     </body>
     </html>`)
-})
-
-message.post('/new/form', async (c) => {
-    const body = await c.req.formData()
-    const messageTextRaw = body.get('message')
-    const colorRaw = body.get('color')
-
-    // Validate presence
-    if (messageTextRaw === null || colorRaw === null) {
-        return c.json({ error: 'message and color are required' }, 400)
-    }
-
-    // Coerce to string (FormDataEntryValue can be string | File)
-    const messageText = String(messageTextRaw).trim()
-    const colorKey = String(colorRaw)
-
-    // Validate non-empty after trimming
-    if (messageText.length === 0) {
-        return c.json({ error: 'message cannot be empty' }, 400)
-    }
-
-    kvMessage.message = messageText
-    kvMessage.color = colorSelector(colorKey)
-
-    return c.json({ message: kvMessage.message, color: kvMessage.color })
-})
-
-
+    })
+    .post('/new/form', zValidator('form', messageInputSchema, (result, c) =>
+        result.success ? undefined : c.json(validationErrorBody(result.error), 400),
+    ), (c) => {
+        applyMessage(c.req.valid('form'))
+        return c.json(kvMessage)
+    })
 
 export default message
