@@ -11,6 +11,13 @@
 # deps
 node_modules/
 
+# build
+dist/
+*.tsbuildinfo
+
+# tests
+coverage/
+
 # env
 .env
 .env.production

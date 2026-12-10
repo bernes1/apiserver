@@ -19,21 +19,39 @@ env:
   # github.repository as <account>/<repo>
   IMAGE_NAME: ${{ github.repository }}
 
+permissions:
+  # Least privilege as the workflow default; the job below raises it for the steps
+  # that actually need it. Without this block the runner gets the org/repo default,
+  # which is usually read-write on contents.
+  contents: read
+
+# One publish per branch/tag at a time. Never cancel: a run that is mid-push
+# leaves a half-published manifest if a newer run kills it, and the GHA layer
+# cache is shared anyway.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 
 jobs:
   build:
+    name: Build and publish image
 
     runs-on: ubuntu-latest
     permissions:
-      contents: read
-      packages: write
-      # This is used to complete the identity challenge
-      # with sigstore/fulcio when running outside of PRs.
-      id-token: write
+      contents: read # the image is only read out of the checkout, never pushed back
+      packages: write # docker/login-action + build-push-action push the image to GHCR
+      id-token: write # the sigstore/fulcio identity challenge for cosign signing
 
     steps:
+      # Pinned to a commit (tag in the comment) instead of a moving tag, so a
+      # rewritten upstream release cannot change what runs with these tokens.
+      # Nothing here does authenticated git, so the checkout must not leave
+      # GITHUB_TOKEN behind in .git/config.
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       # Install the cosign tool except on PR
       # https://github.com/sigstore/cosign-installer

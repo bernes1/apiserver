@@ -1,28 +1,9 @@
-import {serve} from '@hono/node-server'
-import {Hono} from 'hono'
-import { basicAuth } from 'hono/basic-auth'
-import message from "./routes/message.js";
+import { serve } from '@hono/node-server'
+import app from './app.js'
 
-const app = new Hono()
-
-const  authUser = process.env.USERNAME || 'admin'
-const authPassword = process.env.USER_PASSWORD || 'admin'
-console.log(authUser)
-
-app.get("/", async (c) => {
-    return c.text("Hello World!");
-})
-
-app.use(
-    '/api/message/new/*',
-    basicAuth({
-        username: authUser,
-        password: authPassword,
-    })
-)
-app.route("/api/message", message)
-
-
+// This entrypoint must NOT default-export the Hono app: Bun auto-serves a
+// default export that has a .fetch method, which then races @hono/node-server
+// for port 3000 and dies with EADDRINUSE. Keep the app in ./app.ts.
 serve({
     fetch: app.fetch,
     port: 3000

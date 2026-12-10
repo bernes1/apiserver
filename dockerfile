@@ -1,6 +1,6 @@
 # use the official Bun image
 # see all versions at https://hub.docker.com/r/oven/bun/tags
-FROM oven/bun:1 AS base
+FROM oven/bun:1.4.5 AS base
 WORKDIR /usr/src/app
 
 # install dependencies into temp directory
@@ -23,16 +23,17 @@ COPY . .
 
 # [optional] tests & build
 ENV NODE_ENV=production
-#RUN bun test
+# NOTE: tests are not run here on purpose - vitest/vite is not supported under the
+# Bun runtime, and CI should own test runs. `bun run build` still type-checks src/.
 RUN bun run build
 
 # copy production dependencies and source code into final image
 FROM base AS release
 COPY --from=install /temp/prod/node_modules node_modules
-COPY --from=prerelease /usr/src/app/src/ .
+COPY --from=prerelease /usr/src/app/dist ./dist
 COPY --from=prerelease /usr/src/app/package.json .
 
 # run the app
 USER bun
 EXPOSE 3000/tcp
-ENTRYPOINT [ "bun", "run", "index.ts" ]
+ENTRYPOINT [ "bun", "run", "dist/index.js" ]
