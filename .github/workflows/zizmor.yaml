@@ -8,8 +8,14 @@ on:
 
 permissions: {}
 
+# Same push supersedes itself: cancel the older scan rather than running two.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   zizmor:
+    name: Audit workflows with zizmor
     runs-on: ubuntu-slim
     permissions:
       contents: read # only needed for private or internal repos
@@ -24,3 +30,8 @@ jobs:
         uses: zizmorcore/zizmor-action@bd12b495c90993a4301c73398142281a61499af3 # v0.9.0
         with:
           advanced-security: false
+          # Default is warn-and-skip: an unparseable workflow disappears from the
+          # audit and the run still reports "no findings". That happened here - an
+          # invalid `permissions:` line made zizmor audit one workflow out of two
+          # and call it clean. Make parse/schema errors fatal instead.
+          strict-collection: true
