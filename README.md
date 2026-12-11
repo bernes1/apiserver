@@ -173,5 +173,22 @@ Bun runtime, so test runs belong to CI.
 
 - `.github/workflows/ci.yml` — on PRs to `main` (and on `main` itself):
   `bun install --frozen-lockfile`, `bun run typecheck`, `bun run build`, `bun run test`.
+- `.github/workflows/zizmor.yaml` — static security audit of the workflow definitions
+  themselves, on PRs and on `main`. Run with `strict-collection` so an unparseable
+  workflow fails the job instead of quietly dropping out of the audit.
 - `.github/workflows/docker-publish.yml` — builds and publishes the image to GHCR on
   pushes to `main` and semver tags.
+
+### Action pinning and Dependabot
+
+Every `uses:` in `.github/workflows` is pinned to a full commit SHA, with the tag that
+commit points at in a trailing comment — e.g.
+`actions/checkout@3d3c42e5… # v7.0.1`. A tag is rewritable upstream, so a moving tag
+defeats the point of pinning; the comment is what keeps a SHA reviewable.
+
+`.github/dependabot.yml` keeps those pins current for both the workflows
+(`github-actions`) and the app's own deps (`bun`, via `bun.lock`): weekly, minor and
+patch bumps batched into one grouped PR, **majors left as individual PRs** because
+majors are the ones that change behaviour and want their own read. Dependabot also has
+to be switched on for the repository (Settings → Code security and analysis →
+Dependabot) — a config file alone does nothing.
