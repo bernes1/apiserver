@@ -1,0 +1,60 @@
+version: 2
+
+# Everything in .github/workflows is pinned to a full commit SHA with the tag it
+# points at in a trailing comment. Dependabot understands that shape and rewrites
+# both halves, so the pins stay current without ever floating a tag.
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Oslo
+    commit-message:
+      prefix: ci
+    # Version-update PRs wait out a week after an upstream release before Dependabot
+    # opens them (security updates are never delayed). That first week is where
+    # typosquats and malicious "oops, yanked it" releases land, and it is also when
+    # an author's own breakage surfaces. Dependabot's implicit default is 3 days.
+    cooldown:
+      default-days: 7
+    labels:
+      - dependencies
+      - github-actions
+    open-pull-requests-limit: 5
+    groups:
+      # Batch the low-risk bumps into one PR; majors stay individual so each one
+      # gets read on its own (they are the ones that change behaviour).
+      minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+        patterns:
+          - "*"
+
+  # The app's own runtime and toolchain deps, resolved through bun.lock.
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Oslo
+    commit-message:
+      prefix: deps
+    cooldown:
+      default-days: 7
+    labels:
+      - dependencies
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+        patterns:
+          - "*"
